@@ -1,0 +1,80 @@
+name: Blender Render
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "scenes/**"
+      - ".github/workflows/render.yml"
+  workflow_dispatch:
+    inputs:
+      scene:
+        description: "Scene Python script path"
+        required: false
+        default: "scenes/neon_showcase.py"
+      samples:
+        description: "Cycles samples"
+        required: false
+        default: "96"
+      width:
+        description: "Render width"
+        required: false
+        default: "1920"
+      height:
+        description: "Render height"
+        required: false
+        default: "1080"
+
+jobs:
+  render:
+    runs-on: ubuntu-latest
+    env:
+      BLENDER_VERSION: "4.2.3"
+      BLENDER_MAJOR: "4.2"
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Blender runtime libs
+        run: |
+          sudo apt-get update -qq
+          sudo apt-get install -y -qq libx11-6 libxxf86vm1 libxfixes3 libxi6 libxrender1 libgl1 libxkbcommon0 libsm6
+
+      - name: Cache Blender
+        id: cache-blender
+        uses: actions/cache@v4
+        with:
+          path: ~/blender
+          key: blender-linux-x64-${{ env.BLENDER_VERSION }}
+
+      - name: Download Blender
+        if: steps.cache-blender.outputs.cache-hit != 'true'
+        run: |
+          mkdir -p ~/blender
+          curl -sSL "https://download.blender.org/release/Blender${BLENDER_MAJOR}/blender-${BLENDER_VERSION}-linux-x64.tar.xz" -o /tmp/blender.tar.xz
+          tar -xf /tmp/blender.tar.xz -C ~/blender --strip-components=1
+          rm -f /tmp/blender.tar.xz
+
+      - name: Render scene
+        run: |
+          SCENE="${{ github.event.inputs.scene || 'scenes/neon_showcase.py' }}"
+          SAMPLES="${{ github.event.inputs.samples || '96' }}"
+          WIDTH="${{ github.event.inputs.width || '1920' }}"
+          HEIGHT="${{ github.event.inputs.height || '1080' }}"
+          mkdir -p output
+          START=$(date +%s)
+          ~/blender/blender --background --python-exit-code 1 --python "$SCENE" -- \
+            --output output/render.png \
+            --samples "$SAMPLES" \
+            --width "$WIDTH" \
+            --height "$HEIGHT"
+          END=$(date +%s)
+          echo "RENDER_SECONDS=$((END - START))"
+          ls -lh output/render.png
+
+      - name: Upload render artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: render-output
+          path: output/render.png
+          retention-days: 30
